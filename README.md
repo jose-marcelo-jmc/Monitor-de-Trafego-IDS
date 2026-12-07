@@ -4,7 +4,7 @@
 ![Plataforma](https://img.shields.io/badge/Plataforma-Windows-lightgrey)
 ![Licença](https://img.shields.io/badge/Licença-MIT-green)
 
-Programa simples em Python que observa o tráfego da rede no Windows e avisa quando percebe comportamento suspeito. Ele usa **Scapy** e **Npcap** para capturar os pacotes e grava os avisos na tela e em um arquivo de log.
+Programa em Python que observa o tráfego da rede no Windows e avisa quando percebe comportamento suspeito. Ele usa **Scapy** e **Npcap** para capturar os pacotes e grava os avisos na tela e em um arquivo de log.
 
 ---
 

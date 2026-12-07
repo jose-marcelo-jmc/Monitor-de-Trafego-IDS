@@ -13,14 +13,14 @@ LIMITE_PORTAS = 10
 LIMITE_SYN = 20
 LIMITE_ICMP = 15
 COOLDOWN = 10.0
-ARQUIVO_LOG = "alertas_ids.log"
-MAX_BYTES_LOG = 1_048_576  # 1 MB por arquivo de log
-BACKUP_COUNT_LOG = 3
+CAMINHO_LOG_PADRAO = "alertas_ids.log"
+TAMANHO_MAX_LOG_BYTES = 1_048_576  # 1 MB por arquivo de log
+QTD_BACKUPS_LOG = 3
 INTERVALO_LIMPEZA = 10.0
-ALLOWLIST_IPS: set[str] = set()
+IPS_PERMITIDOS: set[str] = set()
 
 
-def executando_como_admin() -> bool:
+def verificar_privilegios_admin() -> bool:
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
@@ -29,8 +29,8 @@ def executando_como_admin() -> bool:
 
 def configurar_logger(
     arquivo_log: str,
-    max_bytes: int = MAX_BYTES_LOG,
-    backup_count: int = BACKUP_COUNT_LOG,
+    max_bytes: int = TAMANHO_MAX_LOG_BYTES,
+    backup_count: int = QTD_BACKUPS_LOG,
 ) -> logging.Logger:
     logger = logging.getLogger("ids_windows")
     logger.setLevel(logging.INFO)
@@ -55,7 +55,7 @@ def configurar_logger(
     return logger
 
 
-def listar_interfaces_candidatas(interfaces: list[str]) -> list[str]:
+def buscar_interfaces_loopback(interfaces: list[str]) -> list[str]:
     candidatas: list[str] = []
     for iface in interfaces:
         nome = iface.lower()
@@ -67,7 +67,7 @@ def listar_interfaces_candidatas(interfaces: list[str]) -> list[str]:
 def selecionar_interface_windows(interfaces: list[str], iface_arg: str | None) -> str | None:
     if iface_arg:
         return iface_arg
-    candidatas = listar_interfaces_candidatas(interfaces)
+    candidatas = buscar_interfaces_loopback(interfaces)
     if candidatas:
         return candidatas[0]
     return None
@@ -85,7 +85,7 @@ def limpar_antigos_portas(
         dq.popleft()
 
 
-def eh_apenas_syn(pacote_tcp: TCP) -> bool:
+def is_syn_only(pacote_tcp: TCP) -> bool:
     flags = pacote_tcp.flags
     return bool(flags.S) and not any(
         (flags.A, flags.R, flags.F, flags.P, flags.U)
@@ -113,20 +113,20 @@ class DetectorIDSWindows:
         self.intervalo_limpeza = intervalo_limpeza
         self.allowlist_ips = allowlist_ips or set()
 
-        self.registro_portas: dict[str, deque[tuple[float, int]]] = defaultdict(deque)
-        self.registro_syn: dict[str, deque[float]] = defaultdict(deque)
-        self.registro_icmp: dict[str, deque[float]] = defaultdict(deque)
-        self.ultimo_alerta: dict[tuple[str, str], float] = {}
+        self.historico_portas_syn: dict[str, deque[tuple[float, int]]] = defaultdict(deque)
+        self.historico_pacotes_syn: dict[str, deque[float]] = defaultdict(deque)
+        self.historico_pacotes_icmp: dict[str, deque[float]] = defaultdict(deque)
+        self.timestamp_ultimo_alerta: dict[tuple[str, str], float] = {}
         self.ultima_limpeza: float | None = None
-        self.ultimo_timestamp_visto: float | None = None
+        self.timestamp_referencia: float | None = None
 
     def obter_timestamp_seguro(self, pacote) -> float:
         ts = float(getattr(pacote, "time", 0.0) or 0.0)
         if ts <= 0.0:
             ts = time.time()
-        if self.ultimo_timestamp_visto is not None:
-            ts = max(ts, self.ultimo_timestamp_visto)
-        self.ultimo_timestamp_visto = ts
+        if self.timestamp_referencia is not None:
+            ts = max(ts, self.timestamp_referencia)
+        self.timestamp_referencia = ts
         return ts
 
     def limpar_dados_inativos(self, agora: float) -> None:
@@ -140,46 +140,46 @@ class DetectorIDSWindows:
         self.ultima_limpeza = agora
 
         ips_portas_vazios: list[str] = []
-        for ip, dq_p in self.registro_portas.items():
+        for ip, dq_p in self.historico_portas_syn.items():
             limpar_antigos_portas(dq_p, agora, self.janela_tempo)
             if not dq_p:
                 ips_portas_vazios.append(ip)
         for ip in ips_portas_vazios:
-            del self.registro_portas[ip]
+            del self.historico_portas_syn[ip]
 
         ips_syn_vazios: list[str] = []
-        for ip, dq_s in self.registro_syn.items():
+        for ip, dq_s in self.historico_pacotes_syn.items():
             limpar_antigos_timestamps(dq_s, agora, self.janela_tempo)
             if not dq_s:
                 ips_syn_vazios.append(ip)
         for ip in ips_syn_vazios:
-            del self.registro_syn[ip]
+            del self.historico_pacotes_syn[ip]
 
         ips_icmp_vazios: list[str] = []
-        for ip, dq_i in self.registro_icmp.items():
+        for ip, dq_i in self.historico_pacotes_icmp.items():
             limpar_antigos_timestamps(dq_i, agora, self.janela_tempo)
             if not dq_i:
                 ips_icmp_vazios.append(ip)
         for ip in ips_icmp_vazios:
-            del self.registro_icmp[ip]
+            del self.historico_pacotes_icmp[ip]
 
         cooldowns_expirados = [
             chave
-            for chave, ts in self.ultimo_alerta.items()
+            for chave, ts in self.timestamp_ultimo_alerta.items()
             if (agora - ts) > self.cooldown
         ]
         for chave in cooldowns_expirados:
-            del self.ultimo_alerta[chave]
+            del self.timestamp_ultimo_alerta[chave]
 
     def emitir_alerta(
         self, tipo_alerta: str, ip_origem: str, detalhes: str, agora: float
     ) -> None:
         chave = (tipo_alerta, ip_origem)
-        ultimo_ts = self.ultimo_alerta.get(chave)
+        ultimo_ts = self.timestamp_ultimo_alerta.get(chave)
         if ultimo_ts is None or (agora - ultimo_ts) > self.cooldown:
             mensagem = f"[ALERTA] Possível {tipo_alerta} de {ip_origem} ({detalhes})"
             self.logger.info(mensagem)
-            self.ultimo_alerta[chave] = agora
+            self.timestamp_ultimo_alerta[chave] = agora
 
     def processar_pacote(self, pacote) -> None:
         if not pacote.haslayer(IP):
@@ -197,8 +197,8 @@ class DetectorIDSWindows:
             tcp_layer = pacote[TCP]
             porta_destino = int(tcp_layer.dport)
 
-            if eh_apenas_syn(tcp_layer):
-                dq_portas = self.registro_portas[ip_origem]
+            if is_syn_only(tcp_layer):
+                dq_portas = self.historico_portas_syn[ip_origem]
                 dq_portas.append((agora, porta_destino))
                 limpar_antigos_portas(dq_portas, agora, self.janela_tempo)
                 portas_unicas = {porta for _, porta in dq_portas}
@@ -213,7 +213,7 @@ class DetectorIDSWindows:
                         agora=agora,
                     )
 
-                dq_syn = self.registro_syn[ip_origem]
+                dq_syn = self.historico_pacotes_syn[ip_origem]
                 dq_syn.append(agora)
                 limpar_antigos_timestamps(dq_syn, agora, self.janela_tempo)
                 if len(dq_syn) > self.limite_syn:
@@ -228,7 +228,7 @@ class DetectorIDSWindows:
                     )
 
         if pacote.haslayer(ICMP):
-            dq_icmp = self.registro_icmp[ip_origem]
+            dq_icmp = self.historico_pacotes_icmp[ip_origem]
             dq_icmp.append(agora)
             limpar_antigos_timestamps(dq_icmp, agora, self.janela_tempo)
             if len(dq_icmp) > self.limite_icmp:
@@ -256,8 +256,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--log",
         type=str,
-        default=ARQUIVO_LOG,
-        help=f"Caminho do arquivo de log (padrao: {ARQUIVO_LOG}).",
+        default=CAMINHO_LOG_PADRAO,
+        help=f"Caminho do arquivo de log (padrao: {CAMINHO_LOG_PADRAO}).",
     )
     parser.add_argument(
         "--janela",
@@ -328,14 +328,14 @@ def main() -> None:
 
     logger = configurar_logger(args.log)
 
-    if not executando_como_admin():
+    if not verificar_privilegios_admin():
         logger.warning(
             "O terminal nao esta rodando como Administrador. "
             "A captura no Windows via Npcap pode falhar sem privilegios elevados."
         )
 
     iface_selecionada = selecionar_interface_windows(interfaces, args.iface)
-    candidatas_loopback = listar_interfaces_candidatas(interfaces)
+    candidatas_loopback = buscar_interfaces_loopback(interfaces)
 
     if not iface_selecionada:
         logger.warning(
@@ -348,7 +348,7 @@ def main() -> None:
             f"usando '{iface_selecionada}'. Informe --iface para escolher outra."
         )
 
-    allowlist = set(ALLOWLIST_IPS)
+    allowlist = set(IPS_PERMITIDOS)
     if args.allowlist.strip():
         allowlist.update(ip.strip() for ip in args.allowlist.split(",") if ip.strip())
     if "127.0.0.1" in allowlist:

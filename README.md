@@ -150,7 +150,7 @@ Cada etapa envia mais pacotes do que o limite do alerta correspondente. Há uma 
 **Preparação:** abra dois terminais (terminal 1 e terminal 2) **como Administrador** e entre na pasta do projeto nos dois:
 
 ```bat
-cd /d "D:\BACKup\26 - PROJETOS PYTHON\PROJETOS\DIA 1\01-ids_simples - PUBLICAR-01"
+cd /d "CAMINHO DA PASTA"
 ```
 
 **Passo 1. Terminal 1: iniciar o monitor**

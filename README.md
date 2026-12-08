@@ -204,4 +204,3 @@ monitor-trafego-ids/
 - Funciona somente no Windows.
 
 Projeto com finalidade educacional. Use apenas em redes e equipamentos que você tem autorização para monitorar.
-

@@ -56,23 +56,11 @@ Apenas o Scapy e o Npcap precisam ser instalados. As demais já vêm com o Pytho
 
 ## Instalação
 
-**1. Instalar o Python 3.10 ou superior**
-
-Baixe em [python.org](https://www.python.org/downloads/) e marque a opção **Add Python to PATH** durante a instalação. Para conferir:
-
-```bat
-python --version
-```
-
-**2. Instalar o Npcap**
-
-Baixe em [npcap.com](https://npcap.com/). Durante a instalação, marque *Support loopback traffic* (se a opção aparecer) e *Install Npcap in WinPcap API-compatible Mode*.
-
-**3. Abrir o terminal como Administrador**
+**1. Abrir o terminal como Administrador**
 
 Abra o Prompt de Comando ou o PowerShell com a opção **Executar como administrador**. A captura de pacotes não funciona sem essa permissão.
 
-**4. Baixar o projeto**
+**2. Baixar o projeto**
 
 ```bat
 git clone https://github.com/jose-marcelo-jmc/monitor-trafego-ids.git
@@ -81,13 +69,13 @@ cd monitor-trafego-ids
 
 Também é possível baixar o ZIP pelo GitHub e extrair na pasta de sua preferência.
 
-**5. Instalar o Scapy**
+**3. Instalar o Scapy**
 
 ```bat
 pip install scapy
 ```
 
-**6. Conferir a instalação**
+**4. Conferir a instalação**
 
 ```bat
 python detector_ids.py --listar-ifaces
@@ -217,8 +205,3 @@ monitor-trafego-ids/
 
 Projeto com finalidade educacional. Use apenas em redes e equipamentos que você tem autorização para monitorar.
 
----
-
-## Licença
-
-Distribuído sob a licença **MIT**.
